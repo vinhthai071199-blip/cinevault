@@ -737,16 +737,39 @@ const ICON_EXT = '<svg class="ic" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 
 const ICON_LINK = '<svg class="ic" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
 
 /* ============ CACHE + FAST REST HYDRATION ============ */
-const CACHE_KEY = 'ares_cache_v1';
+const CACHE_KEY = 'ares_cache_v2';
 let cacheData = {};
 try{ cacheData = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}') || {}; }catch(e){ cacheData = {}; }
-function saveCache(k, v){
-  cacheData[k] = v;
-  try{ localStorage.setItem(CACHE_KEY, JSON.stringify(cacheData)); }catch(e){}
+function saveCache(k, v){ cacheData[k]=v; try{ localStorage.setItem(CACHE_KEY,JSON.stringify(cacheData)); }catch(e){} }
+const lastHash = {videos:'', links:'', photos:''};
+
+/* ============ CATEGORY FILTER ============ */
+const catFilter = {videos:'', links:'', photos:''};
+function renderCatBar(barId, sec, list){
+  const bar = document.getElementById(barId);
+  if(!bar) return;
+  const seen = {};
+  list.forEach(function(x){ const c = (((x[1]||{}).cat)||'').trim(); if(c) seen[c] = 1; });
+  const cats = Object.keys(seen).sort();
+  if(!cats.length){ bar.innerHTML = ''; return; }
+  let h = '<button class="chip'+(catFilter[sec]?'':' on')+'" data-cat="">Tất cả</button>';
+  cats.forEach(function(c){
+    h += '<button class="chip'+(catFilter[sec]===c?' on':'')+'" data-cat="'+esc(c)+'">'+esc(c)+'</button>';
+  });
+  bar.innerHTML = h;
+  bar.querySelectorAll('.chip').forEach(function(b){
+    b.onclick = function(){ catFilter[sec] = b.getAttribute('data-cat')||''; applyCatFilter(sec); };
+  });
 }
-/* lastHash chỉ dùng để tránh re-render thừa khi RTDB push liên tục.
-   Cache hydrate KHÔNG set hash → REST/RTDB luôn render được. */
-const lastHash = {videos:'__init__', links:'__init__', photos:'__init__'};
+function applyCatFilter(sec){
+  const map = {videos:['vidCats','vidGrid'], links:['linkCats','linkGrid'], photos:['photoCats','photoGrid']};
+  const m = map[sec]; if(!m) return;
+  const bar = document.getElementById(m[0]), grid = document.getElementById(m[1]);
+  if(bar) bar.querySelectorAll('.chip').forEach(function(b){ b.classList.toggle('on', (b.getAttribute('data-cat')||'')===catFilter[sec]); });
+  if(grid) grid.querySelectorAll('[data-cat]').forEach(function(card){
+    card.style.display = (!catFilter[sec] || (card.getAttribute('data-cat')||'')===catFilter[sec]) ? '' : 'none';
+  });
+}
 
 /* ============ VIDEOS ============ */
 let homeBase = cacheData.ytServerBase ? String(cacheData.ytServerBase).replace(/\/+$/,'') : '';
@@ -899,13 +922,14 @@ function applyPhotosData(v){
 }
 
 /* ============ HYDRATE CACHE -> FAST REST -> REALTIME ============ */
-/* Cache hydrate: render ngay nhưng reset hash sau để REST/RTDB không bị block */
-if('showVideos' in cacheData) applyVideoVisibility(cacheData.showVideos !== false);
-if('showLinks' in cacheData) applyLinksVisibility(cacheData.showLinks !== false);
-if('showPhotos' in cacheData) applyPhotosVisibility(cacheData.showPhotos !== false);
-if('videos' in cacheData){ applyVideosData(cacheData.videos); lastHash.videos = '__init__'; }
-if('links' in cacheData){ applyLinksData(cacheData.links); lastHash.links = '__init__'; }
-if('photos' in cacheData){ applyPhotosData(cacheData.photos); lastHash.photos = '__init__'; }
+try{
+  if('showVideos' in cacheData) applyVideoVisibility(cacheData.showVideos !== false);
+  if('showLinks' in cacheData) applyLinksVisibility(cacheData.showLinks !== false);
+  if('showPhotos' in cacheData) applyPhotosVisibility(cacheData.showPhotos !== false);
+  if('videos' in cacheData) applyVideosData(cacheData.videos);
+  if('links' in cacheData) applyLinksData(cacheData.links);
+  if('photos' in cacheData) applyPhotosData(cacheData.photos);
+}catch(e){}
 
 function fastRest(path, onVal){
   return fetch(FB_DB_URL + '/' + path + '.json', {cache:'no-store'})
@@ -941,34 +965,6 @@ fastRest('settings/showPhotos', function(v){ saveCache('showPhotos', v); applyPh
     fbRef('settings/showPhotos', function(v){ saveCache('showPhotos', v); applyPhotosVisibility(v !== false); });
   }catch(e){}
 })();
-
-/* ============ CATEGORY FILTER ============ */
-const catFilter = {videos:'', links:'', photos:''};
-function renderCatBar(barId, sec, list){
-  const bar = document.getElementById(barId);
-  if(!bar) return;
-  const seen = {};
-  list.forEach(function(x){ const c = (((x[1]||{}).cat)||'').trim(); if(c) seen[c] = 1; });
-  const cats = Object.keys(seen).sort();
-  if(!cats.length){ bar.innerHTML = ''; return; }
-  let h = '<button class="chip'+(catFilter[sec]?'':' on')+'" data-cat="">Tất cả</button>';
-  cats.forEach(function(c){
-    h += '<button class="chip'+(catFilter[sec]===c?' on':'')+'" data-cat="'+esc(c)+'">'+esc(c)+'</button>';
-  });
-  bar.innerHTML = h;
-  bar.querySelectorAll('.chip').forEach(function(b){
-    b.onclick = function(){ catFilter[sec] = b.getAttribute('data-cat')||''; applyCatFilter(sec); };
-  });
-}
-function applyCatFilter(sec){
-  const map = {videos:['vidCats','vidGrid'], links:['linkCats','linkGrid'], photos:['photoCats','photoGrid']};
-  const m = map[sec]; if(!m) return;
-  const bar = document.getElementById(m[0]), grid = document.getElementById(m[1]);
-  if(bar) bar.querySelectorAll('.chip').forEach(function(b){ b.classList.toggle('on', (b.getAttribute('data-cat')||'')===catFilter[sec]); });
-  if(grid) grid.querySelectorAll('[data-cat]').forEach(function(card){
-    card.style.display = (!catFilter[sec] || (card.getAttribute('data-cat')||'')===catFilter[sec]) ? '' : 'none';
-  });
-}
 </script>
 </body>
 </html>
